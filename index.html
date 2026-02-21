@@ -1,0 +1,1011 @@
+<!DOCTYPE html>
+<!-- saved from url=(0032)http://localhost:8000/index.html -->
+<html lang="ja"><head><meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>縫う時間 v2</title>
+<style>
+:root {
+  --bg: #F5F0E8;
+  --ring-fg: #C4956A;
+  --ring-bg: #E8DDD0;
+  --text: #5C4A3A;
+  --sub: #8B7355;
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+body {
+  font-family: "Helvetica Neue", "Hiragino Sans", "Hiragino Kaku Gothic ProN", sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 100vh;
+  transition: background-color 1.5s ease, color 1.5s ease;
+}
+
+#app { text-align: center; user-select: none; }
+
+/* 開始画面 */
+#startScreen h1 {
+  font-size: 2rem;
+  font-weight: 300;
+  letter-spacing: 0.15em;
+  margin-bottom: 0.5rem;
+}
+#startScreen p {
+  font-size: 0.9rem;
+  color: var(--sub);
+  margin-bottom: 2rem;
+}
+
+/* タイマー画面 */
+.timer-container {
+  position: relative;
+  display: inline-block;
+}
+#timerRing { display: block; }
+#timeDisplay {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 3rem;
+  font-weight: 300;
+  letter-spacing: 0.1em;
+  color: var(--text);
+  transition: color 1.5s ease;
+}
+#phaseLabel {
+  font-size: 1.1rem;
+  color: var(--sub);
+  margin-top: 1.5rem;
+  letter-spacing: 0.05em;
+  transition: color 1.5s ease;
+}
+#phaseDesc {
+  font-size: 0.85rem;
+  color: var(--sub);
+  opacity: 0.7;
+  margin-top: 0.4rem;
+  transition: color 1.5s ease;
+}
+
+/* 完了画面 */
+#completeScreen h1 {
+  font-size: 1.8rem;
+  font-weight: 300;
+  letter-spacing: 0.1em;
+  margin-bottom: 0.5rem;
+}
+#completeScreen p { font-size: 1rem; color: var(--sub); }
+
+/* ボタン共通 */
+button {
+  background: none;
+  border: 1.5px solid var(--text);
+  color: var(--text);
+  padding: 12px 40px;
+  font-size: 1rem;
+  border-radius: 30px;
+  cursor: pointer;
+  transition: opacity 0.3s, border-color 1.5s ease, color 1.5s ease;
+  margin-top: 2rem;
+  letter-spacing: 0.05em;
+}
+button:hover { opacity: 0.6; }
+
+/* SVGリングのトランジション */
+#progressRing { transition: stroke-dashoffset 1s linear, stroke 1.5s ease; }
+#bgRing { transition: stroke 1.5s ease; }
+
+.screen { display: none; }
+.screen.active { display: block; }
+
+</style>
+</head>
+<body>
+<div id="app">
+  <!-- 開始画面 -->
+  <div id="startScreen" class="screen active">
+    <h1>縫う時間 v2</h1>
+    <p>古典音律ポモドーロタイマー</p>
+    <button id="startBtn">Start</button>
+  </div>
+  <!-- タイマー画面 -->
+  <div id="timerScreen" class="screen">
+    <div class="timer-container">
+      <svg id="timerRing" viewBox="0 0 200 200" width="280" height="280">
+        <circle id="bgRing" cx="100" cy="100" r="90" stroke="var(--ring-bg)" stroke-width="5" fill="none"></circle>
+        <circle id="progressRing" cx="100" cy="100" r="90" stroke="var(--ring-fg)" stroke-width="5" fill="none" stroke-dasharray="565.49" stroke-dashoffset="0" stroke-linecap="round" transform="rotate(-90 100 100)"></circle>
+      </svg>
+      <div id="timeDisplay">25:00</div>
+    </div>
+    <div id="phaseLabel">作業 1/4</div>
+    <div id="phaseDesc"></div>
+  </div>
+  <!-- 完了画面 -->
+  <div id="completeScreen" class="screen">
+    <h1>セッション完了</h1>
+    <p>お疲れさまでした</p>
+    <button id="restartBtn">もう一度</button>
+  </div>
+</div>
+
+<script src="./縫う時間 v2_files/Tone.js" onerror="document.getElementById(&#39;startBtn&#39;).textContent=&#39;音声ライブラリの読み込みに失敗しました（ネットワークを確認してください）&#39;; document.getElementById(&#39;startBtn&#39;).disabled=true;"></script>
+<script>
+'use strict';
+
+// file:// プロトコル検出：AudioWorklet が動作しないため警告を表示
+if (location.protocol === 'file:') {
+  document.addEventListener('DOMContentLoaded', function() {
+    var warn = document.createElement('div');
+    warn.style.cssText = 'background:#FFF3CD;color:#856404;padding:12px 16px;border-radius:8px;font-size:0.85rem;margin:1rem auto;max-width:400px;line-height:1.5;';
+    warn.innerHTML = '⚠ ローカルファイルとして開いているため音が鳴りません。<br>'
+      + 'ターミナルで以下を実行してください：<br>'
+      + '<code style="background:#f0e8d0;padding:2px 6px;border-radius:3px;">python3 -m http.server 8000</code><br>'
+      + 'その後 <a href="http://localhost:8000/src/index.html">http://localhost:8000/src/index.html</a> を開いてください。';
+    var app = document.getElementById('app');
+    app.insertBefore(warn, app.firstChild);
+  });
+}
+
+// ============================================
+// (A) 定数定義
+// ============================================
+
+// --- 音律データ（C=1.0 とした周波数比）---
+// インデックス: [C, C#, D, Eb, E, F, F#, G, Ab, A, Bb, B]
+
+// ミーントーン（1/4コンマ中全音律）
+const MEANTONE = [
+  1.000000, 1.044907, 1.118034, 1.196279, 1.250000, 1.337481,
+  1.397542, 1.495349, 1.600000, 1.671851, 1.788854, 1.869186
+];
+
+// ピタゴラス音律（純正五度の積み重ね）
+const PYTHAGOREAN = [
+  1.000000, 1.067871, 1.125000, 1.185185, 1.265625, 1.333333,
+  1.423828, 1.500000, 1.601807, 1.687500, 1.777778, 1.898438
+];
+
+// ヴェルクマイスター III
+const WERCKMEISTER = [
+  1.000000, 1.053498, 1.117404, 1.185185, 1.252827, 1.333333,
+  1.404664, 1.494927, 1.580247, 1.670436, 1.777778, 1.879241
+];
+
+// 純正律（5限界）
+const JUST = [
+  1.000000, 1.066667, 1.125000, 1.200000, 1.250000, 1.333333,
+  1.406250, 1.500000, 1.600000, 1.666667, 1.800000, 1.875000
+];
+
+// 音律まとめ（他の音律を追加しやすいようにオブジェクトで管理）
+const TEMPERAMENTS = {
+  meantone: MEANTONE,
+  pythagorean: PYTHAGOREAN,
+  werckmeister: WERCKMEISTER,
+  just: JUST
+};
+
+// --- スケール（旋法）定義：ルート音からの半音数 ---
+const MODES = {
+  major:      [0, 2, 4, 5, 7, 9, 11],
+  minor:      [0, 2, 3, 5, 7, 8, 10],
+  dorian:     [0, 2, 3, 5, 7, 9, 10],
+  lydian:     [0, 2, 4, 6, 7, 9, 11],
+  mixolydian: [0, 2, 4, 5, 7, 9, 10]
+};
+
+// ルート音候補（自然音のみ）
+const ROOT_CANDIDATES = [0, 2, 4, 5, 7, 9, 11];
+
+// --- フェーズ定義（作業4つ＋休憩4つ）---
+const PHASES = [
+  { type:'work',  duration:25*60, temperament:'meantone',     timbre:'padDrone',     bpm:[40,55],   label:'作業 1/4', desc:'温かい持続音、霧の中' },
+  { type:'work',  duration:25*60, temperament:'pythagorean',  timbre:'piano',        bpm:[40,50],   label:'作業 2/4', desc:'間の多いソロピアノ' },
+  { type:'work',  duration:25*60, temperament:'werckmeister', timbre:'organ',        bpm:[42,55],   label:'作業 3/4', desc:'教会の残響' },
+  { type:'work',  duration:25*60, temperament:'just',         timbre:'stringPad',    bpm:[40,52],   label:'作業 4/4', desc:'倍音が溶け合う' },
+  { type:'break', duration:5*60,  temperament:'just',         timbre:'bellRhythm',   bpm:[85,105],  label:'休憩 1/4', desc:'朝のカフェ' },
+  { type:'break', duration:5*60,  temperament:'meantone',     timbre:'flutePulse',   bpm:[80,100],  label:'休憩 2/4', desc:'呼吸と歩行のリズム' },
+  { type:'break', duration:5*60,  temperament:'pythagorean',  timbre:'stringBass',   bpm:[85,110],  label:'休憩 3/4', desc:'無印の店内' },
+  { type:'break', duration:5*60,  temperament:'werckmeister', timbre:'pianoAmbient', bpm:[80,100],  label:'休憩 4/4', desc:'夕方の窓辺' }
+];
+
+// 進行順序（作業→休憩→作業→休憩→…）
+const PHASE_ORDER = [0, 4, 1, 5, 2, 6, 3, 7];
+
+// コード進行候補（スケール度数）
+const PROGRESSIONS = [
+  [0, 3, 4, 0],
+  [0, 5, 3, 4],
+  [0, 3, 5, 4],
+  [5, 3, 0, 4]
+];
+
+// フェーズごとのリバーブ設定
+const REVERB_SETTINGS = {
+  padDrone:     { roomSize: 0.85, dampening: 2000 },
+  piano:        { roomSize: 0.70, dampening: 4000 },
+  organ:        { roomSize: 0.92, dampening: 1500 },
+  stringPad:    { roomSize: 0.88, dampening: 2500 },
+  bellRhythm:   { roomSize: 0.60, dampening: 5000 },
+  flutePulse:   { roomSize: 0.55, dampening: 5000 },
+  stringBass:   { roomSize: 0.50, dampening: 4000 },
+  pianoAmbient: { roomSize: 0.75, dampening: 3000 }
+};
+
+// カラーテーマ
+const THEMES = {
+  work:   { bg:'#F5F0E8', ringFg:'#C4956A', ringBg:'#E8DDD0', text:'#5C4A3A', sub:'#8B7355' },
+  break1: { bg:'#E8EFF5', ringFg:'#7B9ED4', ringBg:'#CDD8E8', text:'#3A4A5C', sub:'#5B7A9E' },
+  break2: { bg:'#E8F0EB', ringFg:'#7BB58A', ringBg:'#CDE0D2', text:'#3A5040', sub:'#5E8B6A' },
+  break3: { bg:'#EDECE8', ringFg:'#A09080', ringBg:'#D5D0C8', text:'#4A453D', sub:'#7A7062' },
+  break4: { bg:'#F0E8E5', ringFg:'#C49B8D', ringBg:'#E0D2CC', text:'#5C4A45', sub:'#9E7B70' }
+};
+
+// デバッグモード（URLに ?debug=1 で全フェーズ15秒）
+const IS_DEBUG = new URLSearchParams(location.search).has('debug');
+
+// ============================================
+// (B) ユーティリティ関数
+// ============================================
+
+// 音律・音名インデックス・オクターブから周波数(Hz)を計算
+// ※ Tone.js の音名文字列は平均律なので使用禁止。必ずこの関数でHz値を得る
+function getFrequency(temperament, noteIndex, octave) {
+  var c4 = 440 / temperament[9]; // A4=440Hz → C4を逆算
+  return c4 * temperament[noteIndex % 12] * Math.pow(2, octave - 4);
+}
+
+// スケール上の音の周波数を取得
+function getScaleFreq(temperament, rootIndex, scaleInterval, octave) {
+  var noteIndex = (rootIndex + scaleInterval) % 12;
+  return getFrequency(temperament, noteIndex, octave);
+}
+
+// 範囲内の乱数
+function randomBetween(min, max) {
+  return min + Math.random() * (max - min);
+}
+
+// 重み付きランダムでインデックスを返す
+function weightedRandomIndex(weights) {
+  var total = weights.reduce(function(a, b) { return a + b; }, 0);
+  var r = Math.random() * total;
+  for (var i = 0; i < weights.length; i++) {
+    r -= weights[i];
+    if (r <= 0) return i;
+  }
+  return weights.length - 1;
+}
+
+// 時刻表示フォーマット（例: 25:00）
+function formatTime(seconds) {
+  var m = Math.floor(seconds / 60);
+  var s = seconds % 60;
+  return m + ':' + String(s).padStart(2, '0');
+}
+
+// セッションパラメータをランダム生成（起動ごとに異なる音楽になる）
+function generateSessionParams() {
+  var rootIndex = ROOT_CANDIDATES[Math.floor(Math.random() * ROOT_CANDIDATES.length)];
+  var modeKeys = Object.keys(MODES);
+  var modeKey = modeKeys[Math.floor(Math.random() * modeKeys.length)];
+  return {
+    rootIndex: rootIndex,
+    modeKey: modeKey,
+    mode: MODES[modeKey],
+    density: 0.3 + Math.random() * 0.4,
+    reverbDepth: 0.4 + Math.random() * 0.4,
+    vibratoDepth: 0.05 + Math.random() * 0.10,
+    vibratoRate: 3 + Math.random() * 3
+  };
+}
+
+// ============================================
+// (C) 即興生成エンジン
+// ============================================
+
+class MusicEngine {
+  constructor(phase, session) {
+    this.phase = phase;
+    this.temperament = TEMPERAMENTS[phase.temperament];
+    this.session = session;
+    this.nodes = [];       // 全Tone.jsノード（dispose用）
+    this.timeoutIds = [];  // setTimeout ID（クリア用）
+    this.isPlaying = false;
+    this.currentDegree = Math.floor(Math.random() * 7);
+    this.melodySynth = null;
+    this.bassSynth = null;
+    this.droneSynth = null;
+    this.masterGain = null;
+    this.reverb = null;
+  }
+
+  // 音楽生成を開始
+  start() {
+    this.isPlaying = true;
+    console.log('MusicEngine.start:', this.phase.timbre, this.phase.temperament);
+
+    // マスターゲイン（フェードイン/アウト制御用）
+    this.masterGain = new Tone.Gain(0).toDestination();
+    this.nodes.push(this.masterGain);
+    this.masterGain.gain.rampTo(0.8, 1.5); // 1.5秒フェードイン
+
+    // リバーブ（セッションごとの reverbDepth を roomSize に反映）
+    var rs = REVERB_SETTINGS[this.phase.timbre];
+    var adjustedRoomSize = rs.roomSize * this.session.reverbDepth
+      + (1 - this.session.reverbDepth) * 0.3;
+    this.reverb = new Tone.Freeverb({
+      roomSize: adjustedRoomSize,
+      dampening: rs.dampening
+    }).connect(this.masterGain);
+    this.nodes.push(this.reverb);
+
+    // 音色セットアップ
+    this._setupTimbre();
+
+    // 音楽再生開始
+    if (this.phase.type === 'work') {
+      this._startWorkMusic();
+    } else {
+      this._startBreakMusic();
+    }
+  }
+
+  // フェードアウトして停止
+  fadeOutAndStop(seconds) {
+    if (this.masterGain) {
+      this.masterGain.gain.rampTo(0, seconds);
+    }
+    var self = this;
+    var tid = setTimeout(function() { self.stop(); }, (seconds + 0.5) * 1000);
+    this.timeoutIds.push(tid);
+  }
+
+  // 即時停止・全リソース解放
+  stop() {
+    this.isPlaying = false;
+    this.timeoutIds.forEach(function(id) { clearTimeout(id); });
+
+    // 休憩フェーズで使ったTransportを停止
+    if (this.phase.type === 'break') {
+      Tone.Transport.stop();
+      Tone.Transport.cancel();
+    }
+
+    // 全ノード破棄
+    this.nodes.forEach(function(n) {
+      try {
+        if (n instanceof Tone.Noise) n.stop();
+        n.dispose();
+      } catch (e) { /* 破棄済みなら無視 */ }
+    });
+    this.nodes = [];
+    this.timeoutIds = [];
+  }
+
+  // --- 音色セットアップのディスパッチ ---
+  _setupTimbre() {
+    switch (this.phase.timbre) {
+      case 'padDrone':     this._setupPadDrone(); break;
+      case 'piano':        this._setupPiano(); break;
+      case 'organ':        this._setupOrgan(); break;
+      case 'stringPad':    this._setupStringPad(); break;
+      case 'bellRhythm':   this._setupBellRhythm(); break;
+      case 'flutePulse':   this._setupFlutePulse(); break;
+      case 'stringBass':   this._setupStringBass(); break;
+      case 'pianoAmbient': this._setupPianoAmbient(); break;
+    }
+  }
+
+  // 作業フェーズ共通：ビブラート＋トレモロを作り、接続先ノードを返す
+  _createWorkEffects() {
+    // ビブラート（ピッチゆらぎ）
+    var vibrato = new Tone.Vibrato({
+      frequency: this.session.vibratoRate,
+      depth: this.session.vibratoDepth
+    }).connect(this.reverb);
+    this.nodes.push(vibrato);
+
+    // トレモロ（音量の呼吸感）
+    var tremolo = new Tone.Tremolo({
+      frequency: 0.2, depth: 0.3, type: 'sine'
+    }).connect(vibrato);
+    tremolo.start();
+    this.nodes.push(tremolo);
+
+    return tremolo; // シンセの出力先
+  }
+
+  // 作業1：パッド＋ドローン（ミーントーン）— 温かい持続音、霧の中
+  _setupPadDrone() {
+    var dest = this._createWorkEffects();
+
+    // パッド
+    this.melodySynth = new Tone.PolySynth(Tone.FMSynth, {
+      harmonicity: 2, modulationIndex: 1.5,
+      oscillator: { type: 'sine' },
+      envelope:           { attack: 5, decay: 3, sustain: 0.8, release: 10 },
+      modulation:         { type: 'sine' },
+      modulationEnvelope: { attack: 4, decay: 2, sustain: 0.7, release: 8 }
+    });
+    this.melodySynth.volume.value = -12;
+    this.melodySynth.connect(dest);
+    this.nodes.push(this.melodySynth);
+
+    // ドローン
+    this.droneSynth = new Tone.Synth({
+      oscillator: { type: 'sine' },
+      envelope: { attack: 4, decay: 0, sustain: 1, release: 12 }
+    });
+    this.droneSynth.volume.value = -15;
+    this.droneSynth.connect(dest);
+    this.nodes.push(this.droneSynth);
+  }
+
+  // 作業2：ピアノ風（ピタゴラス）— 間の多いソロピアノ
+  _setupPiano() {
+    var dest = this._createWorkEffects();
+
+    this.melodySynth = new Tone.PolySynth(Tone.FMSynth, {
+      maxPolyphony: 4,
+      harmonicity: 3, modulationIndex: 0.8,
+      oscillator: { type: 'sine' },
+      envelope:           { attack: 0.02, decay: 2.5, sustain: 0.05, release: 4 },
+      modulation:         { type: 'square' },
+      modulationEnvelope: { attack: 0.01, decay: 0.5, sustain: 0.2, release: 2 }
+    });
+    this.melodySynth.volume.value = -10;
+    this.melodySynth.connect(dest);
+    this.nodes.push(this.melodySynth);
+  }
+
+  // 作業3：オルガン風（ヴェルクマイスター）— 教会の残響
+  _setupOrgan() {
+    var dest = this._createWorkEffects();
+
+    this.melodySynth = new Tone.PolySynth(Tone.AMSynth, {
+      harmonicity: 2,
+      oscillator: { partials: [1, 0.6, 0.3, 0.15] },
+      envelope:           { attack: 3, decay: 2, sustain: 0.9, release: 10 },
+      modulation:         { type: 'sine' },
+      modulationEnvelope: { attack: 4, decay: 1, sustain: 0.8, release: 6 }
+    });
+    this.melodySynth.volume.value = -14;
+    this.melodySynth.connect(dest);
+    this.nodes.push(this.melodySynth);
+  }
+
+  // 作業4：弦＋パッド（純正律）— 倍音が溶け合う
+  _setupStringPad() {
+    var dest = this._createWorkEffects();
+
+    // 弦
+    this.melodySynth = new Tone.PolySynth(Tone.FMSynth, {
+      harmonicity: 1.5, modulationIndex: 2,
+      oscillator: { type: 'sawtooth8' },
+      envelope:           { attack: 3, decay: 2, sustain: 0.7, release: 8 },
+      modulation:         { type: 'sine' },
+      modulationEnvelope: { attack: 2, decay: 1, sustain: 0.5, release: 5 }
+    });
+    this.melodySynth.volume.value = -12;
+    this.melodySynth.connect(dest);
+    this.nodes.push(this.melodySynth);
+
+    // パッド（持続和音用ドローン）
+    this.droneSynth = new Tone.PolySynth(Tone.Synth, {
+      oscillator: { type: 'sine' },
+      envelope: { attack: 5, decay: 2, sustain: 0.85, release: 10 }
+    });
+    this.droneSynth.volume.value = -16;
+    this.droneSynth.connect(dest);
+    this.nodes.push(this.droneSynth);
+  }
+
+  // 休憩1：ベル＋軽いリズム（純正律）— 朝のカフェ
+  _setupBellRhythm() {
+    // ベル
+    this.melodySynth = new Tone.FMSynth({
+      harmonicity: 5.1, modulationIndex: 12,
+      oscillator: { type: 'sine' },
+      envelope:           { attack: 0.001, decay: 2.5, sustain: 0, release: 2 },
+      modulation:         { type: 'sine' },
+      modulationEnvelope: { attack: 0.001, decay: 1.5, sustain: 0, release: 1 }
+    });
+    this.melodySynth.volume.value = -14;
+    this.melodySynth.connect(this.reverb);
+    this.nodes.push(this.melodySynth);
+
+    // リズム用パルス
+    this.bassSynth = new Tone.Synth({
+      oscillator: { type: 'triangle' },
+      envelope: { attack: 0.005, decay: 0.15, sustain: 0, release: 0.1 }
+    });
+    this.bassSynth.volume.value = -22;
+    this.bassSynth.connect(this.reverb);
+    this.nodes.push(this.bassSynth);
+  }
+
+  // 休憩2：フルート風＋パルス（ミーントーン）— 呼吸と歩行のリズム
+  _setupFlutePulse() {
+    // フルート
+    this.melodySynth = new Tone.Synth({
+      oscillator: { type: 'sine' },
+      envelope: { attack: 0.3, decay: 0.8, sustain: 0.6, release: 2 }
+    });
+    this.melodySynth.volume.value = -10;
+    this.melodySynth.connect(this.reverb);
+    this.nodes.push(this.melodySynth);
+
+    // 息ノイズ（フィルター付きピンクノイズ）
+    var breathFilter = new Tone.AutoFilter({
+      frequency: 2, baseFrequency: 400, octaves: 2
+    }).connect(this.reverb);
+    breathFilter.start();
+    this.nodes.push(breathFilter);
+
+    var breathNoise = new Tone.Noise('pink');
+    breathNoise.volume.value = -30;
+    breathNoise.connect(breathFilter);
+    breathNoise.start();
+    this.nodes.push(breathNoise);
+
+    // パルス
+    this.bassSynth = new Tone.Synth({
+      oscillator: { type: 'triangle' },
+      envelope: { attack: 0.01, decay: 0.1, sustain: 0, release: 0.1 }
+    });
+    this.bassSynth.volume.value = -24;
+    this.bassSynth.connect(this.reverb);
+    this.nodes.push(this.bassSynth);
+  }
+
+  // 休憩3：弦＋軽いベース（ピタゴラス）— 無印の店内
+  _setupStringBass() {
+    // 弦
+    this.melodySynth = new Tone.PolySynth(Tone.FMSynth, {
+      harmonicity: 1.5, modulationIndex: 1,
+      oscillator: { type: 'sawtooth8' },
+      envelope:           { attack: 0.5, decay: 1, sustain: 0.6, release: 3 },
+      modulation:         { type: 'sine' },
+      modulationEnvelope: { attack: 0.3, decay: 0.5, sustain: 0.4, release: 2 }
+    });
+    this.melodySynth.volume.value = -12;
+    this.melodySynth.connect(this.reverb);
+    this.nodes.push(this.melodySynth);
+
+    // ベース
+    this.bassSynth = new Tone.Synth({
+      oscillator: { type: 'sine' },
+      envelope: { attack: 0.05, decay: 0.5, sustain: 0.3, release: 1 }
+    });
+    this.bassSynth.volume.value = -14;
+    this.bassSynth.connect(this.reverb);
+    this.nodes.push(this.bassSynth);
+  }
+
+  // 休憩4：ピアノ＋環境音（ヴェルクマイスター）— 夕方の窓辺
+  _setupPianoAmbient() {
+    // ソフトピアノ
+    this.melodySynth = new Tone.PolySynth(Tone.FMSynth, {
+      harmonicity: 3, modulationIndex: 0.6,
+      oscillator: { type: 'sine' },
+      envelope:           { attack: 0.05, decay: 2, sustain: 0.08, release: 3 },
+      modulation:         { type: 'square' },
+      modulationEnvelope: { attack: 0.02, decay: 0.4, sustain: 0.15, release: 1.5 }
+    });
+    this.melodySynth.volume.value = -10;
+    this.melodySynth.connect(this.reverb);
+    this.nodes.push(this.melodySynth);
+
+    // 環境音（フィルター付きブラウンノイズ）
+    var ambientFilter = new Tone.AutoFilter({
+      frequency: 0.3, baseFrequency: 200, octaves: 3
+    }).connect(this.reverb);
+    ambientFilter.start();
+    this.nodes.push(ambientFilter);
+
+    var ambientNoise = new Tone.Noise('brown');
+    ambientNoise.volume.value = -32;
+    ambientNoise.connect(ambientFilter);
+    ambientNoise.start();
+    this.nodes.push(ambientNoise);
+
+    // ベース
+    this.bassSynth = new Tone.Synth({
+      oscillator: { type: 'sine' },
+      envelope: { attack: 0.05, decay: 0.8, sustain: 0.2, release: 1.5 }
+    });
+    this.bassSynth.volume.value = -16;
+    this.bassSynth.connect(this.reverb);
+    this.nodes.push(this.bassSynth);
+  }
+
+  // ========== 作業フェーズの音楽生成 ==========
+
+  _startWorkMusic() {
+    // ドローン開始（padDrone, stringPad のみ）
+    if (this.droneSynth) this._startDrone();
+    // 最初の音は必ず鳴らす（休符スキップなし）
+    this._scheduleWorkNote(true);
+  }
+
+  // ドローン開始
+  _startDrone() {
+    var octave = Math.random() < 0.5 ? 2 : 3;
+    var rootFreq = getScaleFreq(
+      this.temperament, this.session.rootIndex, this.session.mode[0], octave
+    );
+
+    if (this.phase.timbre === 'stringPad') {
+      // ルートと5度の和音
+      var fifthFreq = getScaleFreq(
+        this.temperament, this.session.rootIndex, this.session.mode[4], octave
+      );
+      this.droneSynth.triggerAttack([rootFreq, fifthFreq], Tone.now(), 0.2);
+    } else {
+      // ルート音のみ
+      this.droneSynth.triggerAttack(rootFreq, Tone.now(), 0.3);
+    }
+  }
+
+  // 作業フェーズ：次の音をスケジュール（setTimeoutによる自由拍）
+  _scheduleWorkNote(forcePlay) {
+    if (!this.isPlaying) return;
+    var self = this;
+
+    // 休符判定（densityに基づく、forcePlay時はスキップ）
+    if (!forcePlay && Math.random() > this.session.density) {
+      var restMs = randomBetween(5000, 15000);
+      var tid = setTimeout(function() { self._scheduleWorkNote(); }, restMs);
+      this.timeoutIds.push(tid);
+      return;
+    }
+
+    // 音度を選択
+    this._chooseNextDegree();
+
+    // オクターブ（重み付き：oct4中心）
+    var octave = this._chooseOctave();
+
+    // 音の長さ（4〜16秒）
+    var duration = 4 + Math.random() * 12;
+
+    // ベロシティ（0.15〜0.45、とても静か）
+    var velocity = 0.15 + Math.random() * 0.3;
+
+    // 周波数計算・発音
+    var freq = getScaleFreq(
+      this.temperament, this.session.rootIndex,
+      this.session.mode[this.currentDegree], octave
+    );
+    this.melodySynth.triggerAttackRelease(freq, duration, Tone.now(), velocity);
+
+    // 次の音までの間隔（3〜15秒）
+    var nextMs = randomBetween(3000, 15000);
+    var tid2 = setTimeout(function() { self._scheduleWorkNote(); }, nextMs);
+    this.timeoutIds.push(tid2);
+  }
+
+  // 次の音度を選択
+  _chooseNextDegree() {
+    var r = Math.random();
+    if (r < 0.6) {
+      // 60%: 隣接音度（±1 or ±2）
+      var step = Math.random() < 0.5
+        ? (Math.random() < 0.5 ? 1 : -1)
+        : (Math.random() < 0.5 ? 2 : -2);
+      this.currentDegree = ((this.currentDegree + step) % 7 + 7) % 7;
+    } else if (r < 0.9) {
+      // 30%: 協和音程（3度 or 5度）
+      var jump = Math.random() < 0.5 ? 2 : 4;
+      var dir = Math.random() < 0.5 ? 1 : -1;
+      this.currentDegree = ((this.currentDegree + jump * dir) % 7 + 7) % 7;
+    } else {
+      // 10%: ランダム
+      this.currentDegree = Math.floor(Math.random() * 7);
+    }
+  }
+
+  // オクターブ選択（重み付き）
+  _chooseOctave() {
+    var r = Math.random();
+    if (r < 0.05) return 2;
+    if (r < 0.30) return 3;
+    if (r < 0.70) return 4;
+    if (r < 0.95) return 5;
+    return 6;
+  }
+
+  // ========== 休憩フェーズの音楽生成 ==========
+
+  _startBreakMusic() {
+    var self = this;
+
+    // Transportをリセットしてから使用
+    Tone.Transport.stop();
+    Tone.Transport.cancel();
+    Tone.Transport.position = 0;
+
+    // BPM設定
+    Tone.Transport.bpm.value = randomBetween(this.phase.bpm[0], this.phase.bpm[1]);
+
+    // コード進行を選択
+    var progression = PROGRESSIONS[Math.floor(Math.random() * PROGRESSIONS.length)];
+    var barsPerChord = 4 + Math.floor(Math.random() * 5); // 4〜8小節
+    var measureCount = 0;
+    var beatCount = 0;
+    var chordIdx = 0;
+    var chordRoot = progression[0];
+    var chordTones = this._getChordTones(chordRoot);
+
+    // メロディループ（4分音符ごと）
+    var melodyLoop = new Tone.Loop(function(time) {
+      // 拍・小節カウント更新
+      beatCount++;
+      if (beatCount >= 4) {
+        beatCount = 0;
+        measureCount++;
+        if (measureCount >= barsPerChord) {
+          measureCount = 0;
+          chordIdx = (chordIdx + 1) % progression.length;
+          chordRoot = progression[chordIdx];
+          chordTones = self._getChordTones(chordRoot);
+        }
+      }
+      // 70%の確率で発音
+      if (Math.random() < 0.7) {
+        self._playBreakMelodyNote(time, chordTones);
+      }
+    }, '4n');
+    this.nodes.push(melodyLoop);
+
+    // ベースループ（2分音符ごと）
+    var bassLoop = new Tone.Loop(function(time) {
+      var bassOctave = Math.random() < 0.6 ? 2 : 3;
+      var freq = getScaleFreq(
+        self.temperament, self.session.rootIndex,
+        self.session.mode[chordRoot % 7], bassOctave
+      );
+      var h = Math.random() * 0.06; // ヒューマナイズ ±30ms
+      self.bassSynth.triggerAttackRelease(freq, '4n', time + h, 0.3);
+    }, '2n');
+    this.nodes.push(bassLoop);
+
+    melodyLoop.start(0);
+    bassLoop.start(0);
+    Tone.Transport.start();
+  }
+
+  // コードトーン（スケール度数の配列）を返す
+  _getChordTones(scaleDegree) {
+    return [scaleDegree % 7, (scaleDegree + 2) % 7, (scaleDegree + 4) % 7];
+  }
+
+  // 休憩フェーズ：メロディノートを鳴らす
+  _playBreakMelodyNote(time, chordTones) {
+    var degree;
+    if (Math.random() < 0.7) {
+      // コードトーン優先
+      degree = chordTones[Math.floor(Math.random() * chordTones.length)];
+    } else {
+      // 隣接音へステップ
+      var step = Math.random() < 0.5 ? 1 : -1;
+      this.currentDegree = ((this.currentDegree + step) % 7 + 7) % 7;
+      degree = this.currentDegree;
+    }
+
+    var octave = Math.random() < 0.7 ? 4 : 5;
+    var freq = getScaleFreq(
+      this.temperament, this.session.rootIndex,
+      this.session.mode[degree], octave
+    );
+
+    // 音の長さ（重み付き選択）
+    var durOptions = ['8n', '4n', '2n'];
+    var durWeights = [0.4, 0.4, 0.2];
+    var dur = durOptions[weightedRandomIndex(durWeights)];
+
+    var vel = 0.3 + Math.random() * 0.3;
+    var h = Math.random() * 0.06; // ヒューマナイズ ±30ms
+    this.melodySynth.triggerAttackRelease(freq, dur, time + h, vel);
+  }
+}
+
+// ============================================
+// (D) タイマー管理
+// ============================================
+
+class TimerManager {
+  constructor() {
+    this.remaining = 0;
+    this.total = 0;
+    this.intervalId = null;
+    this.onTick = null;
+    this.onPhaseEnd = null;
+    this.onFadeOut = null;  // 残り3秒で呼ばれる
+  }
+
+  start(durationSeconds) {
+    this.total = durationSeconds;
+    this.remaining = durationSeconds;
+    if (this.onTick) this.onTick(this.remaining, this.total);
+
+    var self = this;
+    this.intervalId = setInterval(function() {
+      self.remaining--;
+      // 残り3秒でフェードアウト通知
+      if (self.remaining === 3 && self.onFadeOut) self.onFadeOut();
+      if (self.onTick) self.onTick(self.remaining, self.total);
+      if (self.remaining <= 0) {
+        clearInterval(self.intervalId);
+        if (self.onPhaseEnd) self.onPhaseEnd();
+      }
+    }, 1000);
+  }
+
+  stop() {
+    clearInterval(this.intervalId);
+  }
+}
+
+// ============================================
+// (E) 通知音
+// ============================================
+
+// フェーズ切り替え時に3音の上行アルペジオを鳴らす
+function playNotification(temperament, rootIndex, mode) {
+  var notifSynth = new Tone.FMSynth({
+    harmonicity: 5, modulationIndex: 8,
+    oscillator: { type: 'sine' },
+    envelope:           { attack: 0.001, decay: 1.5, sustain: 0, release: 1 },
+    modulation:         { type: 'sine' },
+    modulationEnvelope: { attack: 0.001, decay: 1, sustain: 0, release: 0.5 }
+  }).toDestination();
+  notifSynth.volume.value = -16;
+
+  // 1度・3度・5度
+  var degrees = [0, 2, 4];
+  var now = Tone.now();
+  degrees.forEach(function(deg, i) {
+    var freq = getScaleFreq(temperament, rootIndex, mode[deg], 5);
+    notifSynth.triggerAttackRelease(freq, 0.4, now + i * 0.35, 0.25);
+  });
+
+  // 使い終わったら破棄
+  setTimeout(function() {
+    try { notifSynth.dispose(); } catch (e) {}
+  }, 4000);
+}
+
+// ============================================
+// (F) UI制御・アプリ初期化
+// ============================================
+
+var CIRCUMFERENCE = 2 * Math.PI * 90; // SVG円周
+
+// 画面切り替え
+function showScreen(id) {
+  document.querySelectorAll('.screen').forEach(function(el) {
+    el.classList.remove('active');
+  });
+  document.getElementById(id).classList.add('active');
+}
+
+// テーマ適用
+function applyTheme(theme) {
+  var root = document.documentElement;
+  root.style.setProperty('--bg', theme.bg);
+  root.style.setProperty('--ring-fg', theme.ringFg);
+  root.style.setProperty('--ring-bg', theme.ringBg);
+  root.style.setProperty('--text', theme.text);
+  root.style.setProperty('--sub', theme.sub);
+}
+
+// フェーズインデックスに対応するテーマを返す
+function getThemeForPhase(phaseIndex) {
+  var phase = PHASES[phaseIndex];
+  if (phase.type === 'work') return THEMES.work;
+  // 休憩フェーズ: index 4→break1, 5→break2, 6→break3, 7→break4
+  var breakNum = phaseIndex - 3;
+  return THEMES['break' + breakNum];
+}
+
+// タイマー表示を更新
+function updateTimerDisplay(remaining, total) {
+  document.getElementById('timeDisplay').textContent = formatTime(remaining);
+  var progress = remaining / total;
+  document.getElementById('progressRing').style.strokeDashoffset =
+    CIRCUMFERENCE * (1 - progress);
+}
+
+// フェーズラベル更新
+function updatePhaseLabel(label, desc) {
+  document.getElementById('phaseLabel').textContent = label;
+  document.getElementById('phaseDesc').textContent = desc;
+}
+
+// --- アプリ本体 ---
+var currentEngine = null;
+var currentTimer = null;
+
+function startSession() {
+  var session = generateSessionParams();
+  var orderIdx = 0;
+
+  function startPhase() {
+    var phaseIndex = PHASE_ORDER[orderIdx];
+    var phase = PHASES[phaseIndex];
+    var temperament = TEMPERAMENTS[phase.temperament];
+
+    // UI更新
+    applyTheme(getThemeForPhase(phaseIndex));
+    updatePhaseLabel(phase.label, phase.desc);
+
+    // 音楽エンジン開始
+    currentEngine = new MusicEngine(phase, session);
+    try {
+      currentEngine.start();
+    } catch (e) {
+      console.error('MusicEngine 初期化エラー:', e);
+      document.getElementById('phaseDesc').textContent = 'エラー: ' + e.message;
+    }
+
+    // タイマー開始
+    var duration = IS_DEBUG ? 15 : phase.duration;
+    currentTimer = new TimerManager();
+    currentTimer.onTick = updateTimerDisplay;
+    currentTimer.onFadeOut = function() {
+      if (currentEngine) currentEngine.fadeOutAndStop(3);
+    };
+    currentTimer.onPhaseEnd = function() {
+      // 通知音を再生
+      playNotification(temperament, session.rootIndex, session.mode);
+      orderIdx++;
+      if (orderIdx < PHASE_ORDER.length) {
+        // 4秒の間をおいて次のフェーズへ
+        setTimeout(startPhase, 4000);
+      } else {
+        // セッション完了
+        setTimeout(function() { showScreen('completeScreen'); }, 2000);
+      }
+    };
+    currentTimer.start(duration);
+  }
+
+  showScreen('timerScreen');
+  startPhase();
+}
+
+// スタートボタン
+document.getElementById('startBtn').addEventListener('click', async function() {
+  try {
+    if (typeof Tone === 'undefined') {
+      throw new Error('Tone.js が読み込まれていません。ページを再読み込みしてください。');
+    }
+    await Tone.start();
+    console.log('AudioContext state:', Tone.context.state);
+    if (Tone.context.state !== 'running') {
+      throw new Error('AudioContext の開始に失敗しました（state: ' + Tone.context.state + '）');
+    }
+    startSession();
+  } catch (e) {
+    console.error('音声初期化エラー:', e);
+    document.getElementById('startBtn').textContent = 'エラー: ' + e.message;
+  }
+});
+
+// もう一度ボタン
+document.getElementById('restartBtn').addEventListener('click', function() {
+  location.reload();
+});
+
+</script>
+
+
+<deepl-input-controller translate="no"><template shadowrootmode="open"><link rel="stylesheet" href="chrome-extension://cofdbpoegempjloogbagkncekinflcnj/build/content.css"><div dir="ltr" style="visibility: initial !important;"><div class="dl-input-translation-container svelte-95aucy"><div></div></div></div></template></deepl-input-controller></body></html>
